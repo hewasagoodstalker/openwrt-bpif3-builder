@@ -31,17 +31,14 @@ jobs:
       pr23231_sha: ${{ steps.chk.outputs.pr23231_sha }}
       packages_feed_sha: ${{ steps.chk.outputs.packages_feed_sha }}
       luci_feed_sha: ${{ steps.chk.outputs.luci_feed_sha }}
-      adguard_tag: ${{ steps.chk.outputs.adguard_tag }}
-      adguard_url: ${{ steps.chk.outputs.adguard_url }}
-      adguard_notify: ${{ steps.chk.outputs.adguard_notify }}
       reason: ${{ steps.chk.outputs.reason }}
       summary: ${{ steps.pub_summary.outputs.summary }}
 
     steps:
       - name: Checkout builder repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Check upstream OpenWrt, PR #23231, feeds and AdGuard Home
+      - name: Check upstream OpenWrt, PR #23231 and feeds
         id: chk
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -60,24 +57,6 @@ jobs:
             echo "EOF_SUMMARY_9f8a7b"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Notify Telegram for new AdGuard Home release (when OpenWrt build skipped)
-        if: steps.chk.outputs.adguard_notify == 'true' && steps.chk.outputs.should_build != 'true'
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          AGH_TAG: ${{ steps.chk.outputs.adguard_tag }}
-          AGH_URL: ${{ steps.chk.outputs.adguard_url }}
-        run: |
-          if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
-            echo "Telegram secrets ayarlı değil; bildirim atlandı."
-            exit 0
-          fi
-          MSG=$(printf '🛡️ <b>Yeni AdGuard Home Sürümü Yayınlandı:</b> %s\n\nLinux RISC-V64 binary (/opt/bin/AdGuardHome) için sürüm notları:\n%s' "$AGH_TAG" "$AGH_URL")
-          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_CHAT_ID}" \
-            -d "parse_mode=HTML" \
-            --data-urlencode "text=${MSG}" >/dev/null
-
   build:
     needs: check
     if: needs.check.outputs.should_build == 'true'
@@ -86,7 +65,7 @@ jobs:
 
     steps:
       - name: Checkout builder repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Free disk space on runner
         run: |
@@ -126,7 +105,7 @@ jobs:
           fi
 
       - name: Restore OpenWrt download cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: openwrt/dl
           key: openwrt-dl-${{ github.run_id }}
@@ -167,6 +146,7 @@ jobs:
           }
 
           set_cfg_n PACKAGE_chrony
+          set_cfg_y PACKAGE_adguardhome
           set_cfg_y PACKAGE_chrony-nts
           set_cfg_y PACKAGE_i2c-tools
           set_cfg_y PACKAGE_ca-bundle
@@ -176,7 +156,7 @@ jobs:
 
           make defconfig
 
-          for req in PACKAGE_chrony-nts PACKAGE_i2c-tools PACKAGE_ca-bundle PACKAGE_procd-ujail PACKAGE_kmod-fs-f2fs PACKAGE_f2fsck; do
+          for req in PACKAGE_adguardhome PACKAGE_chrony-nts PACKAGE_i2c-tools PACKAGE_ca-bundle PACKAGE_procd-ujail PACKAGE_kmod-fs-f2fs PACKAGE_f2fsck; do
             grep -qx "CONFIG_${req}=y" .config || { echo "Eksik config: CONFIG_${req}=y"; exit 1; }
           done
 
@@ -199,6 +179,7 @@ jobs:
           [[ -f "$EMMC_IMG" ]]
           sha256sum -c --ignore-missing sha256sums
 
+          grep -qE '^adguardhome - ' "$MANIFEST"
           grep -qE '^chrony-nts - ' "$MANIFEST"
           grep -qE '^i2c-tools - ' "$MANIFEST"
           ! grep -qE '^chrony - ' "$MANIFEST"
@@ -207,6 +188,7 @@ jobs:
           IMG_SHA=$(sha256sum "$EMMC_IMG" | awk '{print $1}')
           VERSION=$(cat version.buildinfo 2>/dev/null || echo "SNAPSHOT")
           KERNEL_VER=$(awk -F' - ' '/^kernel - /{print $2}' "$MANIFEST" | cut -d'~' -f1)
+          AGH_VER=$(awk -F' - ' '/^adguardhome - /{print $2}' "$MANIFEST" || echo "?")
           BOOT_MB=$(awk -F= '/^CONFIG_TARGET_KERNEL_PARTSIZE=/{print $2}' "$GITHUB_WORKSPACE/openwrt/.config" || echo "?")
           ROOT_MB=$(awk -F= '/^CONFIG_TARGET_ROOTFS_PARTSIZE=/{print $2}' "$GITHUB_WORKSPACE/openwrt/.config" || echo "?")
 
@@ -219,6 +201,7 @@ jobs:
             echo "img_sha=$IMG_SHA"
             echo "version=$VERSION"
             echo "kernel_ver=$KERNEL_VER"
+            echo "agh_ver=$AGH_VER"
             echo "boot_mb=$BOOT_MB"
             echo "root_mb=$ROOT_MB"
             echo "layout_warn=$LAYOUT_WARN"
@@ -233,10 +216,10 @@ jobs:
           PR_MERGED: ${{ needs.check.outputs.pr_merged }}
           PKG_SHA: ${{ needs.check.outputs.packages_feed_sha }}
           LUCI_SHA: ${{ needs.check.outputs.luci_feed_sha }}
-          AGH_TAG: ${{ needs.check.outputs.adguard_tag }}
           SUMMARY: ${{ needs.check.outputs.summary }}
           VERSION: ${{ steps.verify.outputs.version }}
           KERNEL_VER: ${{ steps.verify.outputs.kernel_ver }}
+          AGH_VER: ${{ steps.verify.outputs.agh_ver }}
           IMG_SHA: ${{ steps.verify.outputs.img_sha }}
           BOOT_MB: ${{ steps.verify.outputs.boot_mb }}
           ROOT_MB: ${{ steps.verify.outputs.root_mb }}
@@ -247,6 +230,7 @@ jobs:
           import json, os
           v = os.environ["VERSION"]
           k = os.environ["KERNEL_VER"]
+          agh_ver = os.environ["AGH_VER"]
           sha = os.environ["IMG_SHA"]
           bm = os.environ["BOOT_MB"]
           rm = os.environ["ROOT_MB"]
@@ -258,20 +242,20 @@ jobs:
               "pr_merged": os.environ["PR_MERGED"] == "true",
               "packages_feed_sha": os.environ["PKG_SHA"],
               "luci_feed_sha": os.environ["LUCI_SHA"],
-              "adguard_tag": os.environ["AGH_TAG"],
           })
           notes = (
               f"## Banana Pi BPI-F3 OpenWrt İmajı (`{v}`)\n\n"
               f"- **Çekirdek:** `{k}`\n"
+              f"- **AdGuard Home:** `{agh_ver}`\n"
               f"- **eMMC & Sysupgrade İmajı:** `openwrt-spacemit-k1-generic-erofs-emmc.img.gz`\n"
               f"- **SHA256:** `{sha}`\n"
               f"- **Bölüm Boyutları:** `bootfs={bm} MiB`, `rootfs={rm} MiB` (Uyarı: `{lw}`)\n"
-              f"- **Dahil Paketler:** `chrony-nts`, `i2c-tools`, `ca-bundle`, `procd-ujail`, `kmod-fs-f2fs`, `f2fsck`, `luci`, `luci-ssl`\n\n"
+              f"- **Dahil Paketler:** `adguardhome`, `chrony-nts`, `i2c-tools`, `ca-bundle`, `procd-ujail`, `kmod-fs-f2fs`, `f2fsck`, `luci`, `luci-ssl`\n\n"
               f"### Değişiklik Özeti\n```text\n{summary}\n```\n\n"
               f"### Router için Güvenli Yükleme\n```sh\n"
               f"sysupgrade -T /tmp/openwrt-spacemit-k1-generic-erofs-emmc.img.gz\n"
               f"sysupgrade /tmp/openwrt-spacemit-k1-generic-erofs-emmc.img.gz\n"
-              f"```\n*(/opt = mmcblk0p5 ve mevcut ayarları korumak için ASLA `-p` veya `-n` kullanmayın.)*\n\n"
+              f"```\n*(Mevcut ayarları ve `/opt` = `mmcblk0p5` bölümünü korumak için ASLA `-p` veya `-n` kullanmayın.)*\n\n"
               f"<!-- state: {state} -->\n"
           )
           with open("/tmp/release_notes.md", "w", encoding="utf-8") as f:
@@ -297,14 +281,13 @@ jobs:
           SEND_FILE: ${{ github.event.inputs.send_file_to_telegram || 'true' }}
           VERSION: ${{ steps.verify.outputs.version }}
           KERNEL_VER: ${{ steps.verify.outputs.kernel_ver }}
+          AGH_VER: ${{ steps.verify.outputs.agh_ver }}
           IMG_SHA: ${{ steps.verify.outputs.img_sha }}
           BOOT_MB: ${{ steps.verify.outputs.boot_mb }}
           ROOT_MB: ${{ steps.verify.outputs.root_mb }}
           LAYOUT_WARN: ${{ steps.verify.outputs.layout_warn }}
           REASON: ${{ needs.check.outputs.reason }}
           REL_URL: ${{ steps.release.outputs.url }}
-          AGH_TAG: ${{ needs.check.outputs.adguard_tag }}
-          AGH_NOTIFY: ${{ needs.check.outputs.adguard_notify }}
         run: |
           if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
             echo "Telegram secrets ayarlı değil; bildirim atlandı."
@@ -315,6 +298,7 @@ jobs:
           import html, os
           v = html.escape(os.environ["VERSION"])
           k = html.escape(os.environ["KERNEL_VER"])
+          agh_ver = html.escape(os.environ["AGH_VER"])
           r = html.escape(os.environ["REASON"])
           sha = html.escape(os.environ["IMG_SHA"])
           url = html.escape(os.environ["REL_URL"])
@@ -325,15 +309,13 @@ jobs:
               if os.environ["LAYOUT_WARN"] != "true"
               else f"⚠️ DİKKAT: Bölüm boyutu değişmiş (bootfs={bm}M, rootfs={rm}M)! Yüklemeden önce mutlaka sysupgrade -T kontrol edin!"
           )
-          agh = ""
-          if os.environ.get("AGH_NOTIFY") == "true" and os.environ.get("AGH_TAG"):
-              agh = "\n🛡️ Yeni AdGuard Home sürümü de çıktı: " + html.escape(os.environ["AGH_TAG"])
           print(
               "📦 <b>Yeni BPI-F3 OpenWrt İmajı Hazır</b>\n"
               f"<b>Sürüm:</b> <code>{v}</code>\n"
               f"<b>Çekirdek:</b> <code>{k}</code>\n"
+              f"<b>AdGuard Home:</b> <code>{agh_ver}</code>\n"
               f"<b>Sebep:</b> {r}\n"
-              f"{html.escape(warn)}{agh}\n\n"
+              f"{html.escape(warn)}\n\n"
               f"<b>SHA256:</b> <code>{sha}</code>\n"
               f"<b>Release:</b> {url}\n\n"
               "<b>Yükleme Komutları:</b>\n"

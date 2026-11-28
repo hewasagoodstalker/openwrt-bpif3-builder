@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Check OpenWrt upstream/PR #23231/feeds & AdGuardHome releases for BPI-F3."""
+"""Check OpenWrt upstream/PR #23231 and package feeds for BPI-F3."""
 
-from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -31,7 +30,9 @@ OPENWRT_RELEVANT_PREFIXES = (
 )
 
 PACKAGES_FEED_PREFIXES = (
+    "net/adguardhome/",
     "net/chrony/",
+    "lang/golang/",
     "libs/gnutls/",
     "libs/nettle/",
     "libs/gmp/",
@@ -139,17 +140,6 @@ def main():
     pkg_feed_sha = gh_get("/repos/openwrt/packages/commits/master", token)["sha"]
     luci_feed_sha = gh_get("/repos/openwrt/luci/commits/master", token)["sha"]
 
-    adguard_tag = ""
-    adguard_url = ""
-    adguard_pub = ""
-    try:
-        agh = gh_get("/repos/AdGuardTeam/AdGuardHome/releases/latest", token)
-        adguard_tag = agh.get("tag_name", "")
-        adguard_url = agh.get("html_url", "")
-        adguard_pub = agh.get("published_at", "")
-    except Exception:
-        pass
-
     prev_tag, prev_state = get_prev_state(repo, token)
 
     reasons = []
@@ -190,22 +180,9 @@ def main():
         )
         if hit_pkg:
             should_build = True
-            reasons.append("chrony/gnutls/i2c-tools feed paketlerinde değişiklik var")
+            reasons.append("adguardhome/chrony/golang/gnutls/i2c-tools feed paketlerinde değişiklik var")
             summary_lines.append("Feed paket değişiklikleri:")
             summary_lines.extend(f"  - {m}" for m in pkg_msgs[:10])
-
-    adguard_notify = "false"
-    if adguard_tag:
-        prev_agh = (prev_state or {}).get("adguard_tag", "")
-        recent = False
-        if adguard_pub:
-            try:
-                pub_dt = datetime.fromisoformat(adguard_pub.replace("Z", "+00:00"))
-                recent = (datetime.now(timezone.utc) - pub_dt) <= timedelta(hours=26)
-            except ValueError:
-                recent = False
-        if prev_state is None or (adguard_tag != prev_agh and recent):
-            adguard_notify = "true"
 
     if not reasons:
         reasons.append("BPI-F3 için ilgili güvenlik/sistem güncellemesi yok")
@@ -217,8 +194,6 @@ def main():
     full_summary.append(f"OpenWrt main: {openwrt_main_sha[:10]}")
     full_summary.append(f"PR #23231: merged={pr_merged} ({pr23231_sha[:10]})")
     full_summary.append(f"packages feed: {pkg_feed_sha[:10]}")
-    if adguard_tag:
-        full_summary.append(f"AdGuard Home son sürüm: {adguard_tag}")
     if summary_lines:
         full_summary.append("")
         full_summary.extend(summary_lines)
@@ -235,9 +210,6 @@ def main():
             "pr23231_sha": pr23231_sha,
             "packages_feed_sha": pkg_feed_sha,
             "luci_feed_sha": luci_feed_sha,
-            "adguard_tag": adguard_tag,
-            "adguard_url": adguard_url,
-            "adguard_notify": adguard_notify,
             "reason": reason_text,
         }
     )
