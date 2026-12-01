@@ -111,6 +111,56 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/openwrt"
           ./scripts/feeds update -a
+
+          python3 -c '
+          import pathlib, re
+          mf = pathlib.Path("feeds/packages/net/crowdsec-firewall-bouncer/Makefile")
+          if mf.exists():
+              txt = mf.read_text(encoding="utf-8")
+              if "/etc/config/crowdsec" in txt:
+                  defaults = mf.parent / "files/crowdsec-firewall-bouncer.defaults"
+                  defaults.write_text("\n".join([
+                      "#!/bin/sh",
+                      "if ! uci -q get crowdsec.@bouncer[0] >/dev/null 2>&1; then",
+                      "\tuci -q batch <<-\"EOUCI\"",
+                      "\t\tadd crowdsec bouncer",
+                      "\t\tset crowdsec.@bouncer[0].enabled=0",
+                      "\t\tset crowdsec.@bouncer[0].ipv4=1",
+                      "\t\tset crowdsec.@bouncer[0].ipv6=1",
+                      "\t\tset crowdsec.@bouncer[0].api_url=\"http://localhost:8080/\"",
+                      "\t\tset crowdsec.@bouncer[0].api_key=\"\"",
+                      "\t\tset crowdsec.@bouncer[0].update_frequency=10s",
+                      "\t\tset crowdsec.@bouncer[0].deny_action=drop",
+                      "\t\tset crowdsec.@bouncer[0].deny_log=0",
+                      "\t\tset crowdsec.@bouncer[0].log_prefix=\"crowdsec: \"",
+                      "\t\tset crowdsec.@bouncer[0].log_level=info",
+                      "\t\tset crowdsec.@bouncer[0].filter_input=1",
+                      "\t\tset crowdsec.@bouncer[0].filter_forward=1",
+                      "\t\tadd_list crowdsec.@bouncer[0].interface=eth1",
+                      "\t\tcommit crowdsec",
+                      "\tEOUCI",
+                      "fi",
+                      "exit 0",
+                      "",
+                  ]), encoding="utf-8")
+                  new_txt, n1 = re.subn(
+                      r"\t\$\(INSTALL_DIR\) \$\(1\)/etc/config\n\t\$\(INSTALL_CONF\) \./files/crowdsec\.config \$\(1\)/etc/config/crowdsec",
+                      "\t$(INSTALL_DIR) $(1)/etc/uci-defaults\n\t$(INSTALL_BIN) ./files/crowdsec-firewall-bouncer.defaults $(1)/etc/uci-defaults/98_crowdsec-firewall-bouncer",
+                      txt,
+                  )
+                  new_txt, n2 = re.subn(
+                      r"\ndefine Package/crowdsec-firewall-bouncer/conffiles\n/etc/config/crowdsec\nendef\n",
+                      "\n",
+                      new_txt,
+                  )
+                  assert n1 == 1 and n2 == 1, f"Unexpected crowdsec-firewall-bouncer Makefile structure: n1={n1}, n2={n2}"
+                  assert "/etc/config/crowdsec" not in new_txt, "etc/config/crowdsec still referenced in Makefile"
+                  mf.write_text(new_txt, encoding="utf-8")
+                  print("Patched crowdsec-firewall-bouncer Makefile to avoid apk /etc/config/crowdsec collision")
+              else:
+                  print("crowdsec-firewall-bouncer Makefile already clean")
+          '
+
           ./scripts/feeds install -a
 
           cp "$GITHUB_WORKSPACE/config.seed" .config
