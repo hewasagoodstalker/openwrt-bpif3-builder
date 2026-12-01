@@ -165,6 +165,8 @@ jobs:
             PACKAGE_crowdsec
             PACKAGE_crowdsec-firewall-bouncer
             PACKAGE_luci-app-crowdsec-firewall-bouncer
+            PACKAGE_luajit2
+            PACKAGE_gperftools
             PACKAGE_snort3
             PACKAGE_openappid
             PACKAGE_libndpi
@@ -193,15 +195,22 @@ jobs:
           )
 
           set_cfg_n PACKAGE_chrony
+          set_cfg_n PACKAGE_luajit
+          set_cfg_n PACKAGE_tc-tiny
           for pkg in "${REQ_PKGS[@]}"; do
             set_cfg_y "$pkg"
           done
 
           make defconfig
 
+          MISSING=()
           for req in "${REQ_PKGS[@]}"; do
-            grep -qx "CONFIG_${req}=y" .config || { echo "Eksik config: CONFIG_${req}=y"; exit 1; }
+            grep -qx "CONFIG_${req}=y" .config || MISSING+=("CONFIG_${req}=y")
           done
+          if [[ ${#MISSING[@]} -gt 0 ]]; then
+            printf 'Eksik config: %s\n' "${MISSING[@]}"
+            exit 1
+          fi
 
       - name: Download sources and compile image
         run: |
@@ -222,7 +231,7 @@ jobs:
           [[ -f "$EMMC_IMG" ]]
           sha256sum -c --ignore-missing sha256sums
 
-          for m in adguardhome chrony-nts i2c-tools banip crowdsec crowdsec-firewall-bouncer snort3 openappid nlbwmon ulogd vnstat2 netdata sqm-scripts kmod-nft-queue kmod-nf-conntrack-netlink kmod-sched-cake; do
+          for m in adguardhome chrony-nts i2c-tools banip crowdsec crowdsec-firewall-bouncer luajit2 snort3 openappid nlbwmon ulogd vnstat2 netdata sqm-scripts kmod-nft-queue kmod-nf-conntrack-netlink kmod-sched-cake; do
             grep -qE "^${m} - " "$MANIFEST" || { echo "Manifest içinde eksik: ${m}"; exit 1; }
           done
           ! grep -qE '^chrony - ' "$MANIFEST"
