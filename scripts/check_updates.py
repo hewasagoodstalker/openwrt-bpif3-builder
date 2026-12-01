@@ -38,6 +38,19 @@ PACKAGES_FEED_PREFIXES = (
     "libs/gmp/",
     "utils/i2c-tools/",
     "system/ca-certificates/",
+    "net/banip/",
+    "net/crowdsec/",
+    "net/crowdsec-firewall-bouncer/",
+    "net/snort3/",
+    "net/openappid/",
+    "libs/libndpi/",
+    "net/nlbwmon/",
+    "net/ulogd/",
+    "net/vnstat2/",
+    "admin/netdata/",
+    "net/sqm-scripts/",
+    "net/conntrack-tools/",
+    "utils/irqbalance/",
 )
 
 
@@ -180,7 +193,7 @@ def main():
         )
         if hit_pkg:
             should_build = True
-            reasons.append("adguardhome/chrony/golang/gnutls/i2c-tools feed paketlerinde değişiklik var")
+            reasons.append("adguardhome/chrony/NGFW feed paketlerinde değişiklik var")
             summary_lines.append("Feed paket değişiklikleri:")
             summary_lines.extend(f"  - {m}" for m in pkg_msgs[:10])
 
