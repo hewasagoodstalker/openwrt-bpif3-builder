@@ -51,6 +51,8 @@ PACKAGES_FEED_PREFIXES = (
     "net/sqm-scripts/",
     "net/conntrack-tools/",
     "utils/irqbalance/",
+    "lang/lua/luajit2/",
+    "libs/gperftools/",
 )
 
 
