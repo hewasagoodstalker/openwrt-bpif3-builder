@@ -9,6 +9,10 @@ on:
         description: 'Değişiklik olmasa bile derlemeyi zorla'
         type: boolean
         default: true
+      send_file_to_telegram:
+        description: 'Üretilen .img.gz imajını Telegram dosyası olarak da gönder'
+        type: boolean
+        default: true
 
 concurrency:
   group: bpif3-openwrt-build
@@ -111,56 +115,6 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/openwrt"
           ./scripts/feeds update -a
-
-          python3 -c '
-          import pathlib, re
-          mf = pathlib.Path("feeds/packages/net/crowdsec-firewall-bouncer/Makefile")
-          if mf.exists():
-              txt = mf.read_text(encoding="utf-8")
-              if "/etc/config/crowdsec" in txt:
-                  defaults = mf.parent / "files/crowdsec-firewall-bouncer.defaults"
-                  defaults.write_text("\n".join([
-                      "#!/bin/sh",
-                      "if ! uci -q get crowdsec.@bouncer[0] >/dev/null 2>&1; then",
-                      "\tuci -q batch <<-\"EOUCI\"",
-                      "\t\tadd crowdsec bouncer",
-                      "\t\tset crowdsec.@bouncer[0].enabled=0",
-                      "\t\tset crowdsec.@bouncer[0].ipv4=1",
-                      "\t\tset crowdsec.@bouncer[0].ipv6=1",
-                      "\t\tset crowdsec.@bouncer[0].api_url=\"http://localhost:8080/\"",
-                      "\t\tset crowdsec.@bouncer[0].api_key=\"\"",
-                      "\t\tset crowdsec.@bouncer[0].update_frequency=10s",
-                      "\t\tset crowdsec.@bouncer[0].deny_action=drop",
-                      "\t\tset crowdsec.@bouncer[0].deny_log=0",
-                      "\t\tset crowdsec.@bouncer[0].log_prefix=\"crowdsec: \"",
-                      "\t\tset crowdsec.@bouncer[0].log_level=info",
-                      "\t\tset crowdsec.@bouncer[0].filter_input=1",
-                      "\t\tset crowdsec.@bouncer[0].filter_forward=1",
-                      "\t\tadd_list crowdsec.@bouncer[0].interface=eth1",
-                      "\t\tcommit crowdsec",
-                      "\tEOUCI",
-                      "fi",
-                      "exit 0",
-                      "",
-                  ]), encoding="utf-8")
-                  new_txt, n1 = re.subn(
-                      r"\t\$\(INSTALL_DIR\) \$\(1\)/etc/config\n\t\$\(INSTALL_CONF\) \./files/crowdsec\.config \$\(1\)/etc/config/crowdsec",
-                      "\t$(INSTALL_DIR) $(1)/etc/uci-defaults\n\t$(INSTALL_BIN) ./files/crowdsec-firewall-bouncer.defaults $(1)/etc/uci-defaults/98_crowdsec-firewall-bouncer",
-                      txt,
-                  )
-                  new_txt, n2 = re.subn(
-                      r"\ndefine Package/crowdsec-firewall-bouncer/conffiles\n/etc/config/crowdsec\nendef\n",
-                      "\n",
-                      new_txt,
-                  )
-                  assert n1 == 1 and n2 == 1, f"Unexpected crowdsec-firewall-bouncer Makefile structure: n1={n1}, n2={n2}"
-                  assert "/etc/config/crowdsec" not in new_txt, "etc/config/crowdsec still referenced in Makefile"
-                  mf.write_text(new_txt, encoding="utf-8")
-                  print("Patched crowdsec-firewall-bouncer Makefile to avoid apk /etc/config/crowdsec collision")
-              else:
-                  print("crowdsec-firewall-bouncer Makefile already clean")
-          '
-
           ./scripts/feeds install -a
 
           cp "$GITHUB_WORKSPACE/config.seed" .config
@@ -191,76 +145,20 @@ jobs:
             ' .config > .config.tmp && mv .config.tmp .config
           }
 
-          REQ_PKGS=(
-            PACKAGE_adguardhome
-            PACKAGE_chrony-nts
-            PACKAGE_i2c-tools
-            PACKAGE_ca-bundle
-            PACKAGE_procd-ujail
-            PACKAGE_kmod-fs-f2fs
-            PACKAGE_f2fsck
-            PACKAGE_kmod-nft-queue
-            PACKAGE_kmod-nfnetlink-queue
-            PACKAGE_kmod-nf-conntrack-netlink
-            PACKAGE_kmod-nfnetlink-log
-            PACKAGE_kmod-sched-cake
-            PACKAGE_kmod-ifb
-            PACKAGE_kmod-sched-core
-            PACKAGE_kmod-sched-ctinfo
-            PACKAGE_kmod-tun
-            PACKAGE_kmod-nft-tproxy
-            PACKAGE_kmod-nft-socket
-            PACKAGE_banip
-            PACKAGE_luci-app-banip
-            PACKAGE_crowdsec
-            PACKAGE_crowdsec-firewall-bouncer
-            PACKAGE_luci-app-crowdsec-firewall-bouncer
-            PACKAGE_luajit2
-            PACKAGE_gperftools
-            PACKAGE_snort3
-            PACKAGE_openappid
-            PACKAGE_libndpi
-            PACKAGE_luci-app-adguardhome
-            PACKAGE_nlbwmon
-            PACKAGE_luci-app-nlbwmon
-            PACKAGE_ulogd
-            PACKAGE_ulogd-mod-nfct
-            PACKAGE_ulogd-mod-sqlite
-            PACKAGE_ulogd-mod-json
-            PACKAGE_vnstat2
-            PACKAGE_luci-app-vnstat2
-            PACKAGE_netdata
-            PACKAGE_sqm-scripts
-            PACKAGE_luci-app-sqm
-            PACKAGE_conntrack
-            PACKAGE_tc-full
-            PACKAGE_ethtool-full
-            PACKAGE_irqbalance
-            PACKAGE_tcpdump-mini
-            PACKAGE_iperf3
-            PACKAGE_htop
-            PACKAGE_jq
-            PACKAGE_sqlite3-cli
-            PACKAGE_curl
-          )
-
           set_cfg_n PACKAGE_chrony
-          set_cfg_n PACKAGE_luajit
-          set_cfg_n PACKAGE_tc-tiny
-          for pkg in "${REQ_PKGS[@]}"; do
-            set_cfg_y "$pkg"
-          done
+          set_cfg_y PACKAGE_adguardhome
+          set_cfg_y PACKAGE_chrony-nts
+          set_cfg_y PACKAGE_i2c-tools
+          set_cfg_y PACKAGE_ca-bundle
+          set_cfg_y PACKAGE_procd-ujail
+          set_cfg_y PACKAGE_kmod-fs-f2fs
+          set_cfg_y PACKAGE_f2fsck
 
           make defconfig
 
-          MISSING=()
-          for req in "${REQ_PKGS[@]}"; do
-            grep -qx "CONFIG_${req}=y" .config || MISSING+=("CONFIG_${req}=y")
+          for req in PACKAGE_adguardhome PACKAGE_chrony-nts PACKAGE_i2c-tools PACKAGE_ca-bundle PACKAGE_procd-ujail PACKAGE_kmod-fs-f2fs PACKAGE_f2fsck; do
+            grep -qx "CONFIG_${req}=y" .config || { echo "Eksik config: CONFIG_${req}=y"; exit 1; }
           done
-          if [[ ${#MISSING[@]} -gt 0 ]]; then
-            printf 'Eksik config: %s\n' "${MISSING[@]}"
-            exit 1
-          fi
 
       - name: Download sources and compile image
         run: |
@@ -281,18 +179,13 @@ jobs:
           [[ -f "$EMMC_IMG" ]]
           sha256sum -c --ignore-missing sha256sums
 
-          for m in adguardhome chrony-nts i2c-tools banip crowdsec crowdsec-firewall-bouncer luajit2 snort3 openappid nlbwmon ulogd vnstat2 netdata sqm-scripts kmod-nft-queue kmod-nf-conntrack-netlink kmod-sched-cake; do
-            grep -qE "^${m} - " "$MANIFEST" || { echo "Manifest içinde eksik: ${m}"; exit 1; }
-          done
+          grep -qE '^adguardhome - ' "$MANIFEST"
+          grep -qE '^chrony-nts - ' "$MANIFEST"
+          grep -qE '^i2c-tools - ' "$MANIFEST"
           ! grep -qE '^chrony - ' "$MANIFEST"
           ! grep -qE '^(adblock-fast|https-dns-proxy) - ' "$MANIFEST"
 
-          if [[ -d packages ]]; then
-            tar -czf kmods-spacemit-k1.tar.gz packages
-          fi
-
           IMG_SHA=$(sha256sum "$EMMC_IMG" | awk '{print $1}')
-          IMG_SIZE_MB=$(awk -v b="$(stat -c%s "$EMMC_IMG")" 'BEGIN {printf "%.1f", b/1048576}')
           VERSION=$(cat version.buildinfo 2>/dev/null || echo "SNAPSHOT")
           KERNEL_VER=$(awk -F' - ' '/^kernel - /{print $2}' "$MANIFEST" | cut -d'~' -f1)
           AGH_VER=$(awk -F' - ' '/^adguardhome - /{print $2}' "$MANIFEST" || echo "?")
@@ -306,7 +199,6 @@ jobs:
 
           {
             echo "img_sha=$IMG_SHA"
-            echo "img_size_mb=$IMG_SIZE_MB"
             echo "version=$VERSION"
             echo "kernel_ver=$KERNEL_VER"
             echo "agh_ver=$AGH_VER"
@@ -329,7 +221,6 @@ jobs:
           KERNEL_VER: ${{ steps.verify.outputs.kernel_ver }}
           AGH_VER: ${{ steps.verify.outputs.agh_ver }}
           IMG_SHA: ${{ steps.verify.outputs.img_sha }}
-          IMG_SIZE_MB: ${{ steps.verify.outputs.img_size_mb }}
           BOOT_MB: ${{ steps.verify.outputs.boot_mb }}
           ROOT_MB: ${{ steps.verify.outputs.root_mb }}
           LAYOUT_WARN: ${{ steps.verify.outputs.layout_warn }}
@@ -341,7 +232,6 @@ jobs:
           k = os.environ["KERNEL_VER"]
           agh_ver = os.environ["AGH_VER"]
           sha = os.environ["IMG_SHA"]
-          sz = os.environ["IMG_SIZE_MB"]
           bm = os.environ["BOOT_MB"]
           rm = os.environ["ROOT_MB"]
           lw = os.environ["LAYOUT_WARN"]
@@ -354,13 +244,13 @@ jobs:
               "luci_feed_sha": os.environ["LUCI_SHA"],
           })
           notes = (
-              f"## Banana Pi BPI-F3 OpenWrt NGFW İmajı (`{v}`)\n\n"
+              f"## Banana Pi BPI-F3 OpenWrt İmajı (`{v}`)\n\n"
               f"- **Çekirdek:** `{k}`\n"
               f"- **AdGuard Home:** `{agh_ver}`\n"
-              f"- **eMMC & Sysupgrade İmajı:** `openwrt-spacemit-k1-generic-erofs-emmc.img.gz` ({sz} MiB)\n"
+              f"- **eMMC & Sysupgrade İmajı:** `openwrt-spacemit-k1-generic-erofs-emmc.img.gz`\n"
               f"- **SHA256:** `{sha}`\n"
               f"- **Bölüm Boyutları:** `bootfs={bm} MiB`, `rootfs={rm} MiB` (Uyarı: `{lw}`)\n"
-              f"- **Dahil NGFW Yığını:** `adguardhome`, `banip`, `crowdsec` + `crowdsec-firewall-bouncer`, `snort3` + `openappid`, `libndpi`, `nlbwmon`, `ulogd`, `vnstat2`, `netdata`, `sqm-scripts` (`CAKE`), `kmod-nft-queue`, `kmod-nf-conntrack-netlink`, `kmod-sched-cake`, `chrony-nts`, `procd-ujail`, `kmod-fs-f2fs`, `luci-ssl`\n\n"
+              f"- **Dahil Paketler:** `adguardhome`, `chrony-nts`, `i2c-tools`, `ca-bundle`, `procd-ujail`, `kmod-fs-f2fs`, `f2fsck`, `luci`, `luci-ssl`\n\n"
               f"### Değişiklik Özeti\n```text\n{summary}\n```\n\n"
               f"### Router için Güvenli Yükleme\n```sh\n"
               f"sysupgrade -T /tmp/openwrt-spacemit-k1-generic-erofs-emmc.img.gz\n"
@@ -374,7 +264,6 @@ jobs:
 
           BIN="$GITHUB_WORKSPACE/openwrt/bin/targets/spacemit/k1"
           FILES=("$BIN/openwrt-spacemit-k1-generic-erofs-emmc.img.gz" "$BIN/sha256sums" "$BIN/config.buildinfo" "$BIN/openwrt-spacemit-k1-generic.manifest")
-          [[ -f "$BIN/kmods-spacemit-k1.tar.gz" ]] && FILES+=("$BIN/kmods-spacemit-k1.tar.gz")
           [[ -f "$BIN/u-boot-spacemit_k1.tar.gz" ]] && FILES+=("$BIN/u-boot-spacemit_k1.tar.gz")
 
           REL_URL=$(gh release create "$TAG" "${FILES[@]}" \
@@ -384,16 +273,16 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "url=$REL_URL" >> "$GITHUB_OUTPUT"
 
-      - name: Notify Telegram (Notification Only)
+      - name: Notify Telegram (Success + Optional Image)
         if: success()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEND_FILE: ${{ github.event.inputs.send_file_to_telegram || 'true' }}
           VERSION: ${{ steps.verify.outputs.version }}
           KERNEL_VER: ${{ steps.verify.outputs.kernel_ver }}
           AGH_VER: ${{ steps.verify.outputs.agh_ver }}
           IMG_SHA: ${{ steps.verify.outputs.img_sha }}
-          IMG_SIZE_MB: ${{ steps.verify.outputs.img_size_mb }}
           BOOT_MB: ${{ steps.verify.outputs.boot_mb }}
           ROOT_MB: ${{ steps.verify.outputs.root_mb }}
           LAYOUT_WARN: ${{ steps.verify.outputs.layout_warn }}
@@ -412,7 +301,6 @@ jobs:
           agh_ver = html.escape(os.environ["AGH_VER"])
           r = html.escape(os.environ["REASON"])
           sha = html.escape(os.environ["IMG_SHA"])
-          sz = html.escape(os.environ["IMG_SIZE_MB"])
           url = html.escape(os.environ["REL_URL"])
           bm = os.environ["BOOT_MB"]
           rm = os.environ["ROOT_MB"]
@@ -422,17 +310,16 @@ jobs:
               else f"⚠️ DİKKAT: Bölüm boyutu değişmiş (bootfs={bm}M, rootfs={rm}M)! Yüklemeden önce mutlaka sysupgrade -T kontrol edin!"
           )
           print(
-              "📦 <b>Yeni BPI-F3 OpenWrt NGFW İmajı Hazır</b>\n"
+              "📦 <b>Yeni BPI-F3 OpenWrt İmajı Hazır</b>\n"
               f"<b>Sürüm:</b> <code>{v}</code>\n"
               f"<b>Çekirdek:</b> <code>{k}</code>\n"
               f"<b>AdGuard Home:</b> <code>{agh_ver}</code>\n"
-              f"<b>İmaj Boyutu:</b> <code>{sz} MiB</code>\n"
               f"<b>Sebep:</b> {r}\n"
               f"{html.escape(warn)}\n\n"
               f"<b>SHA256:</b> <code>{sha}</code>\n"
               f"<b>Release:</b> {url}\n\n"
               "<b>Yükleme Komutları:</b>\n"
-              "<code>scp -O openwrt-spacemit-k1-generic-erofs-emmc.img.gz root@192.168.10.1:/tmp/</code>\n"
+              "<code>scp openwrt-spacemit-k1-generic-erofs-emmc.img.gz root@192.168.10.1:/tmp/</code>\n"
               "<code>sysupgrade -T /tmp/openwrt-spacemit-k1-generic-erofs-emmc.img.gz</code>\n"
               "<code>sysupgrade /tmp/openwrt-spacemit-k1-generic-erofs-emmc.img.gz</code>"
           )
@@ -442,6 +329,17 @@ jobs:
             -d "chat_id=${TELEGRAM_CHAT_ID}" \
             -d "parse_mode=HTML" \
             --data-urlencode "text=${MSG}" >/dev/null
+
+          IMG_PATH="$GITHUB_WORKSPACE/openwrt/bin/targets/spacemit/k1/openwrt-spacemit-k1-generic-erofs-emmc.img.gz"
+          if [[ "$SEND_FILE" == "true" && -f "$IMG_PATH" ]]; then
+            SIZE_BYTES=$(stat -c%s "$IMG_PATH")
+            if [[ "$SIZE_BYTES" -lt 51000000 ]]; then
+              curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+                -F "chat_id=${TELEGRAM_CHAT_ID}" \
+                -F "document=@${IMG_PATH}" \
+                -F "caption=BPI-F3 ${VERSION} (${KERNEL_VER}) | SHA256: ${IMG_SHA:0:16}..." >/dev/null
+            fi
+          fi
 
       - name: Notify Telegram on Build Failure
         if: failure()
