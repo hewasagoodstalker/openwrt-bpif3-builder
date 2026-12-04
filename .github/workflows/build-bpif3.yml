@@ -103,6 +103,11 @@ jobs:
           if [[ -f package/boot/uboot-spacemit/Makefile ]] && grep -q 'PKG_SOURCE_PROTO:=git' package/boot/uboot-spacemit/Makefile; then
             sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/' package/boot/uboot-spacemit/Makefile
           fi
+          K618_PATCH=$(awk -F'.' '/^LINUX_VERSION-6\.18[[:space:]]*=/{gsub(/[^0-9]/,"",$3); print $3}' target/linux/generic/kernel-6.18 include/kernel-6.18 2>/dev/null | head -n1)
+          if [[ -n "$K618_PATCH" && "$K618_PATCH" -ge 65 ]] && [[ -f target/linux/spacemit/patches-6.18/0139-riscv-dts-spacemit-set-console-baud-rate-on-OrangePi.patch ]]; then
+            echo "Removing redundant 0139 OrangePi RV2 patch already backported in Linux 6.18.${K618_PATCH}"
+            rm -f target/linux/spacemit/patches-6.18/0139-riscv-dts-spacemit-set-console-baud-rate-on-OrangePi.patch
+          fi
 
       - name: Restore OpenWrt download cache
         uses: actions/cache@v6
