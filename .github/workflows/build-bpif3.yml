@@ -153,10 +153,13 @@ jobs:
           set_cfg_y PACKAGE_procd-ujail
           set_cfg_y PACKAGE_kmod-fs-f2fs
           set_cfg_y PACKAGE_f2fsck
+          set_cfg_y PACKAGE_banip
+          set_cfg_y PACKAGE_luci-app-banip
+          set_cfg_y PACKAGE_luci-i18n-banip-tr
 
           make defconfig
 
-          for req in PACKAGE_adguardhome PACKAGE_chrony-nts PACKAGE_i2c-tools PACKAGE_ca-bundle PACKAGE_procd-ujail PACKAGE_kmod-fs-f2fs PACKAGE_f2fsck; do
+          for req in PACKAGE_adguardhome PACKAGE_chrony-nts PACKAGE_i2c-tools PACKAGE_ca-bundle PACKAGE_procd-ujail PACKAGE_kmod-fs-f2fs PACKAGE_f2fsck PACKAGE_banip PACKAGE_luci-app-banip PACKAGE_luci-i18n-banip-tr; do
             grep -qx "CONFIG_${req}=y" .config || { echo "Eksik config: CONFIG_${req}=y"; exit 1; }
           done
 
@@ -180,6 +183,7 @@ jobs:
           sha256sum -c --ignore-missing sha256sums
 
           grep -qE '^adguardhome - ' "$MANIFEST"
+          grep -qE '^banip - ' "$MANIFEST"
           grep -qE '^chrony-nts - ' "$MANIFEST"
           grep -qE '^i2c-tools - ' "$MANIFEST"
           ! grep -qE '^chrony - ' "$MANIFEST"
@@ -250,7 +254,7 @@ jobs:
               f"- **eMMC & Sysupgrade İmajı:** `openwrt-spacemit-k1-generic-erofs-emmc.img.gz`\n"
               f"- **SHA256:** `{sha}`\n"
               f"- **Bölüm Boyutları:** `bootfs={bm} MiB`, `rootfs={rm} MiB` (Uyarı: `{lw}`)\n"
-              f"- **Dahil Paketler:** `adguardhome`, `chrony-nts`, `i2c-tools`, `ca-bundle`, `procd-ujail`, `kmod-fs-f2fs`, `f2fsck`, `luci`, `luci-ssl`\n\n"
+              f"- **Dahil Paketler:** `adguardhome`, `banip`, `luci-app-banip`, `chrony-nts`, `i2c-tools`, `ca-bundle`, `procd-ujail`, `kmod-fs-f2fs`, `f2fsck`, `luci`, `luci-ssl`\n\n"
               f"### Değişiklik Özeti\n```text\n{summary}\n```\n\n"
               f"### Router için Güvenli Yükleme\n```sh\n"
               f"sysupgrade -T /tmp/openwrt-spacemit-k1-generic-erofs-emmc.img.gz\n"
