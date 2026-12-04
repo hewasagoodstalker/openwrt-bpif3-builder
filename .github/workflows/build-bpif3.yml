@@ -193,14 +193,13 @@ jobs:
           [[ -f "$EMMC_IMG" ]]
           sha256sum -c --ignore-missing sha256sums
 
-          grep -qE '^adguardhome - ' "$MANIFEST"
-          grep -qE '^banip - ' "$MANIFEST"
-          grep -qE '^chrony-nts - ' "$MANIFEST"
-          grep -qE '^i2c-tools - ' "$MANIFEST"
-          grep -qE '^libustream-openssl - ' "$MANIFEST"
-          ! grep -qE '^libustream-mbedtls - ' "$MANIFEST"
-          ! grep -qE '^chrony - ' "$MANIFEST"
-          ! grep -qE '^(adblock-fast|https-dns-proxy) - ' "$MANIFEST"
+          for pkg in adguardhome banip chrony-nts i2c-tools luci-ssl-openssl; do
+            grep -qE "^${pkg} - " "$MANIFEST" || { echo "Manifest'te eksik paket: $pkg"; exit 1; }
+          done
+          grep -qE '^libustream-openssl[0-9]* - ' "$MANIFEST" || { echo "Manifest'te eksik paket: libustream-openssl*"; exit 1; }
+          ! grep -qE '^libustream-mbedtls[0-9]* - ' "$MANIFEST" || { echo "Manifest'te istenmeyen paket: libustream-mbedtls*"; exit 1; }
+          ! grep -qE '^chrony - ' "$MANIFEST" || { echo "Manifest'te istenmeyen paket: chrony"; exit 1; }
+          ! grep -qE '^(adblock-fast|https-dns-proxy) - ' "$MANIFEST" || { echo "Manifest'te istenmeyen DNS paketi bulundu"; exit 1; }
 
           IMG_SHA=$(sha256sum "$EMMC_IMG" | awk '{print $1}')
           VERSION=$(cat version.buildinfo 2>/dev/null || echo "SNAPSHOT")
