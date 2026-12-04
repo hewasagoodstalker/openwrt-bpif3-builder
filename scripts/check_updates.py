@@ -20,6 +20,8 @@ OPENWRT_RELEVANT_PREFIXES = (
     "package/network/services/dropbear/",
     "package/network/services/uhttpd/",
     "package/libs/mbedtls/",
+    "package/libs/openssl/",
+    "package/libs/ustream-ssl/",
     "package/libs/libubox/",
     "package/libs/uclient/",
     "package/system/apk/",

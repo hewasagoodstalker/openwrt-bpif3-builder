@@ -146,6 +146,9 @@ jobs:
           }
 
           set_cfg_n PACKAGE_chrony
+          set_cfg_n PACKAGE_luci-ssl
+          set_cfg_n PACKAGE_libustream-mbedtls
+          set_cfg_n PACKAGE_px5g-mbedtls
           set_cfg_y PACKAGE_adguardhome
           set_cfg_y PACKAGE_chrony-nts
           set_cfg_y PACKAGE_i2c-tools
@@ -156,12 +159,15 @@ jobs:
           set_cfg_y PACKAGE_banip
           set_cfg_y PACKAGE_luci-app-banip
           set_cfg_y PACKAGE_luci-i18n-banip-tr
+          set_cfg_y PACKAGE_luci-ssl-openssl
+          set_cfg_y PACKAGE_libustream-openssl
 
           make defconfig
 
-          for req in PACKAGE_adguardhome PACKAGE_chrony-nts PACKAGE_i2c-tools PACKAGE_ca-bundle PACKAGE_procd-ujail PACKAGE_kmod-fs-f2fs PACKAGE_f2fsck PACKAGE_banip PACKAGE_luci-app-banip PACKAGE_luci-i18n-banip-tr; do
+          for req in PACKAGE_adguardhome PACKAGE_chrony-nts PACKAGE_i2c-tools PACKAGE_ca-bundle PACKAGE_procd-ujail PACKAGE_kmod-fs-f2fs PACKAGE_f2fsck PACKAGE_banip PACKAGE_luci-app-banip PACKAGE_luci-i18n-banip-tr PACKAGE_luci-ssl-openssl PACKAGE_libustream-openssl; do
             grep -qx "CONFIG_${req}=y" .config || { echo "Eksik config: CONFIG_${req}=y"; exit 1; }
           done
+          ! grep -qx "CONFIG_PACKAGE_libustream-mbedtls=y" .config || { echo "Çakışan config: CONFIG_PACKAGE_libustream-mbedtls=y"; exit 1; }
 
       - name: Download sources and compile image
         run: |
@@ -186,6 +192,8 @@ jobs:
           grep -qE '^banip - ' "$MANIFEST"
           grep -qE '^chrony-nts - ' "$MANIFEST"
           grep -qE '^i2c-tools - ' "$MANIFEST"
+          grep -qE '^libustream-openssl - ' "$MANIFEST"
+          ! grep -qE '^libustream-mbedtls - ' "$MANIFEST"
           ! grep -qE '^chrony - ' "$MANIFEST"
           ! grep -qE '^(adblock-fast|https-dns-proxy) - ' "$MANIFEST"
 
@@ -254,7 +262,7 @@ jobs:
               f"- **eMMC & Sysupgrade İmajı:** `openwrt-spacemit-k1-generic-erofs-emmc.img.gz`\n"
               f"- **SHA256:** `{sha}`\n"
               f"- **Bölüm Boyutları:** `bootfs={bm} MiB`, `rootfs={rm} MiB` (Uyarı: `{lw}`)\n"
-              f"- **Dahil Paketler:** `adguardhome`, `banip`, `luci-app-banip`, `chrony-nts`, `i2c-tools`, `ca-bundle`, `procd-ujail`, `kmod-fs-f2fs`, `f2fsck`, `luci`, `luci-ssl`\n\n"
+              f"- **Dahil Paketler:** `adguardhome`, `banip`, `luci-app-banip`, `chrony-nts`, `i2c-tools`, `ca-bundle`, `procd-ujail`, `kmod-fs-f2fs`, `f2fsck`, `luci`, `luci-ssl-openssl`\n\n"
               f"### Değişiklik Özeti\n```text\n{summary}\n```\n\n"
               f"### Router için Güvenli Yükleme\n```sh\n"
               f"sysupgrade -T /tmp/openwrt-spacemit-k1-generic-erofs-emmc.img.gz\n"
